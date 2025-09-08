@@ -1,7 +1,6 @@
 .venv
 build
 vendor
-lib
 *.egg-info 
 *.pyc
 *.pyo
@@ -9,4 +8,6 @@ lib
 *.pyw
 *.pyz
 *.pywz
+*.log
 log.txt
+csv/

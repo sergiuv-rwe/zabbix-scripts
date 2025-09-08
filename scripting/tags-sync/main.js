@@ -1,132 +1,45 @@
 const fs = require('fs');
-const path = require('path');
-const http = require('http');
-const https = require('https');
-const url = require('url');
 
-// Custom CSV parser
-function parseCSV(content, separator = ';') {
-    const lines = content.split('\n').filter(line => line.trim());
-    if (lines.length === 0) return [];
-    
-    const headers = lines[0].split(separator).map(h => h.trim());
-    const rows = [];
-    
-    for (let i = 1; i < lines.length; i++) {
-        const values = lines[i].split(separator).map(v => v.trim());
-        const row = {};
-        headers.forEach((header, index) => {
-            row[header] = values[index] || '';
-        });
-        rows.push(row);
-    }
-    
-    return rows;
-}
+const { parseCSV } = require('./lib/parsecsv');
+const { parseINI } = require('./lib/parseini');
+const { makeRequest } = require('./lib/makerequest');
+const { Logger } = require('./lib/logger');
 
-// Custom INI parser
-function parseINI(content) {
-    const lines = content.split('\n');
-    const result = {};
-    let currentSection = 'DEFAULT';
-    
-    for (const line of lines) {
-        const trimmedLine = line.trim();
-        
-        // Skip comments and empty lines
-        if (trimmedLine.startsWith('#') || trimmedLine.startsWith(';') || trimmedLine === '') {
-            continue;
-        }
-        
-        // Check for section headers
-        if (trimmedLine.startsWith('[') && trimmedLine.endsWith(']')) {
-            currentSection = trimmedLine.slice(1, -1);
-            result[currentSection] = {};
-            continue;
-        }
-        
-        // Parse key-value pairs
-        const equalIndex = trimmedLine.indexOf('=');
-        if (equalIndex !== -1) {
-            const key = trimmedLine.substring(0, equalIndex).trim();
-            const value = trimmedLine.substring(equalIndex + 1).trim();
-            
-            if (!result[currentSection]) {
-                result[currentSection] = {};
-            }
-            result[currentSection][key] = value;
-        }
-    }
-    
-    return result;
-}
 
-// Custom HTTP client
-function makeRequest(options, data) {
-    return new Promise((resolve, reject) => {
-        const urlObj = url.parse(options.url);
-        const isHttps = urlObj.protocol === 'https:';
-        const client = isHttps ? https : http;
-        
-        const requestOptions = {
-            hostname: urlObj.hostname,
-            port: urlObj.port || (isHttps ? 443 : 80),
-            path: urlObj.path,
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Content-Length': Buffer.byteLength(data),
-                ...options.headers
-            }
-        };
-        
-        const req = client.request(requestOptions, (res) => {
-            let responseData = '';
-            
-            res.on('data', (chunk) => {
-                responseData += chunk;
-            });
-            
-            res.on('end', () => {
-                try {
-                    const parsed = JSON.parse(responseData);
-                    resolve(parsed);
-                } catch (e) {
-                    reject(new Error(`Failed to parse response: ${e.message}`));
-                }
-            });
-        });
-        
-        req.on('error', (err) => {
-            reject(err);
-        });
-        
-        req.write(data);
-        req.end();
-    });
-}
+const helpText = `Usage: node main.js [options]
+Options:
+    --config, -c <file>  Path to configuration file (REQUIRED)
+    --help, -h           Show this help message
 
-// Simple logger
-class Logger {
-    constructor(logFile = null) {
-        this.logFile = logFile;
-    }
-    
-    log(level, message) {
-        const timestamp = new Date().toISOString();
-        const logMessage = `${timestamp} - ${level.toUpperCase()} - ${message}`;
-        
-        console.log(logMessage);
-        
-        if (this.logFile) {
-            fs.appendFileSync(this.logFile, logMessage + '\n');
-        }
-    }
-    
-    info(message) { this.log('INFO', message); }
-    warn(message) { this.log('WARN', message); }
-    error(message) { this.log('ERROR', message); }
-}
+Configuration file format:
+    [DEFAULT]
+    api_endpoint = http://your-zabbix-server/api_jsonrpc.php
+    auth_token = your-auth-token
+    log_file = sync.log
+
+    # Input CSV with group information
+    input_csv_path = /path/to/groups.csv
+    input_csv_separator = ;
+    group_filter = production*,staging*  # Optional: filter groups by name
+    test_mode_rows = 0
+
+    # Tag mapping CSV files
+    tag_mapping_csv_1 = /path/to/infrastructure-tags.csv
+    tag_mapping_separator_1 = ;
+
+    tag_mapping_csv_2 = /path/to/business-tags.csv
+    tag_mapping_separator_2 = ,
+
+Input CSV format (must have groupid and groupname columns):
+    groupid,groupname
+    1,Production Servers
+    2,Development Servers
+
+Tag mapping CSV format (groupid + tag columns):
+    groupid,tag_ENVIRONMENT,tag_DEPARTMENT,tag_LOCATION
+    1,production,IT,datacenter-1
+    2,development,Engineering,office-2`;
+
 
 // Polyfill for Object.fromEntries (not available in Node 12)
 function objectFromEntries(entries) {
@@ -145,43 +58,15 @@ class DataProcessor {
         };
     }
 
-    async getGroup(groupName) {
-        try {
-            const payload = {
-                jsonrpc: '2.0',
-                method: 'hostgroup.get',
-                params: {
-                    output: 'extend',
-                    filter: { name: groupName }
-                },
-                id: 1
-            };
-            
-            const response = await makeRequest({
-                url: this.apiEndpoint,
-                headers: this.headers
-            }, JSON.stringify(payload));
-            
-            const result = response.result || [];
-            if (result.length > 0) {
-                return result[0].groupid;
-            }
-            return null;
-        } catch (e) {
-            logger.error(`Error getting group ID for ${groupName}: ${e}`);
-            throw e;
-        }
-    }
-
-    async getHosts(groupId) {
+    async getHostsByGroupId(groupId) {
         try {
             const payload = {
                 jsonrpc: '2.0',
                 method: 'host.get',
                 params: {
                     groupids: groupId,
-                    output: ['name', 'host'],
-                    selectTags: ['tag', 'value']
+                    output: ['name', 'host', 'hostid'],
+                    selectGroups: ['groupid', 'name']
                 },
                 id: 1
             };
@@ -191,20 +76,20 @@ class DataProcessor {
                 headers: this.headers
             }, JSON.stringify(payload));
             
-            return response;
+            return response.result || [];
         } catch (e) {
-            logger.error(`Error getting records for group ID ${groupId}: ${e}`);
+            logger.error(`Error getting hosts for group ID ${groupId}: ${e}`);
             throw e;
         }
     }
 
-    async updateRecord(recordId, updatedTags) {
+    async updateHostTags(hostId, updatedTags) {
         try {
             const payload = {
                 jsonrpc: '2.0',
                 method: 'host.update',
                 params: {
-                    hostid: recordId,
+                    hostid: hostId,
                     tags: updatedTags
                 },
                 id: 1
@@ -217,7 +102,33 @@ class DataProcessor {
             
             return response;
         } catch (e) {
-            logger.error(`Error updating record ${recordId}: ${e}`);
+            logger.error(`Error updating host ${hostId}: ${e}`);
+            throw e;
+        }
+    }
+
+    async getHostCurrentTags(hostId) {
+        try {
+            const payload = {
+                jsonrpc: '2.0',
+                method: 'host.get',
+                params: {
+                    hostids: hostId,
+                    output: ['hostid'],
+                    selectTags: ['tag', 'value']
+                },
+                id: 1
+            };
+            
+            const response = await makeRequest({
+                url: this.apiEndpoint,
+                headers: this.headers
+            }, JSON.stringify(payload));
+            
+            const hosts = response.result || [];
+            return hosts.length > 0 ? hosts[0].tags || [] : [];
+        } catch (e) {
+            logger.error(`Error getting current tags for host ${hostId}: ${e}`);
             throw e;
         }
     }
@@ -226,88 +137,101 @@ class DataProcessor {
 // Global logger instance
 let logger = new Logger();
 
-// Process a single CSV file
-async function processCSVFile(processor, csvConfig, fileIndex, totalFiles) {
-    const CSV_FILE_PATH = csvConfig.csv_file_path;
-    const CSV_SEPARATOR = csvConfig.csv_separator || ';';
-    const TAG_PREFIX = csvConfig.tag_prefix || 'tag_';
-    const TEST_MODE_ROWS = parseInt(csvConfig.test_mode_rows || '0', 10);
-
-    logger.info(`Processing CSV file ${fileIndex + 1}/${totalFiles}: ${CSV_FILE_PATH}`);
+// Load tag mappings from multiple CSV files
+function loadTagMappings(config) {
+    const tagMappings = new Map(); // groupId -> array of tag objects
     
-    // Read CSV file
-    let rows = [];
-    try {
-        const csvContent = fs.readFileSync(CSV_FILE_PATH, 'utf-8');
-        rows = parseCSV(csvContent, CSV_SEPARATOR);
+    // Load each tag mapping CSV
+    let mappingIndex = 1;
+    while (config[`tag_mapping_csv_${mappingIndex}`]) {
+        const csvPath = config[`tag_mapping_csv_${mappingIndex}`];
+        const separator = config[`tag_mapping_separator_${mappingIndex}`] || ';';
         
-        if (TEST_MODE_ROWS > 0) {
-            rows = rows.slice(0, TEST_MODE_ROWS);
-        }
+        logger.info(`Loading tag mappings from: ${csvPath}`);
         
-        logger.info(`Successfully loaded CSV with ${rows.length} rows`);
-    } catch (e) {
-        logger.error(`Error reading CSV file: ${e}`);
-        return;
-    }
-
-    // Process each row
-    for (let [index, row] of rows.entries()) {
-        logger.info(`Processing row ${index + 1}/${rows.length} - Group: ${row.groupname}`);
-        let groupId = null;
         try {
-            groupId = await processor.getGroup(row.groupname);
-            if (!groupId) {
-                logger.warn(`No group ID found for ${row.groupname}, skipping...`);
-                continue;
-            }
-            const records = await processor.getHosts(groupId);
-            const result = records.result || [];
-            logger.info(`Found ${result.length} hosts in group`);
+            const csvContent = fs.readFileSync(csvPath, 'utf-8');
+            const rows = parseCSV(csvContent, separator);
+            
+            for (const row of rows) {
+                const groupId = row.groupid;
+                if (!groupId) continue;
+                
+                if (!tagMappings.has(groupId)) {
+                    tagMappings.set(groupId, []);
+                }
 
-            // Find all columns that start with TAG_PREFIX and create tags array
-            const newTags = [];
-            const tagColumns = Object.keys(row).filter(col => col.startsWith(TAG_PREFIX));
-            for (const tagCol of tagColumns) {
-                const tagName = tagCol.slice(TAG_PREFIX.length).toUpperCase();
-                newTags.push({ tag: tagName, value: String(row[tagCol]) });
-            }
-            logger.info(`New tags: ${JSON.stringify(newTags)}`);
-
-            const updateTagNames = newTags.map(t => t.tag);
-            const newTagsDict = objectFromEntries(newTags.map(t => [t.tag, t.value]));
-
-            for (const record of result) {
-                const existingTags = record.tags || [];
-                const existingTagsDict = objectFromEntries(existingTags.map(t => [t.tag, t.value]));
-                let needsUpdate = false;
-                for (const [tag, value] of Object.entries(newTagsDict)) {
-                    if (!(tag in existingTagsDict) || existingTagsDict[tag] !== value) {
-                        needsUpdate = true;
-                        break;
+                
+                // Extract only columns that start with 'tag_' as tags
+                const tags = [];
+                for (const [key, value] of Object.entries(row)) {
+                    if (key.startsWith('tag_') && value && value.trim() !== '') {
+                        const tagName = key.slice(4).toUpperCase(); // Remove 'tag_' prefix
+                        tags.push({
+                            tag: tagName,
+                            value: String(value).trim()
+                        });
                     }
                 }
-                if (needsUpdate) {
-                    const finalTags = existingTags.filter(t => !updateTagNames.includes(t.tag));
-                    finalTags.push(...newTags);
-                    logger.info(`Updating tags for host ${record.host}`);
-                    await processor.updateRecord(record.hostid, finalTags);
-                } else {
-                    logger.info(`No tag updates needed for host ${record.host}`);
-                }
+                
+                tagMappings.get(groupId).push(...tags);
             }
+            
+            logger.info(`Loaded ${rows.length} tag mappings from ${csvPath}`);
         } catch (e) {
-            logger.error(`Error processing row ${index}: ${e}`);
-            logger.error(`Row data: ${JSON.stringify(row)}`);
-            logger.error(`Group ID: ${groupId}`);
-            logger.error('Skipping to next row due to error');
-            continue;
+            logger.error(`Error loading tag mappings from ${csvPath}: ${e}`);
         }
+        
+        mappingIndex++;
     }
-    logger.info(`Completed processing CSV file ${fileIndex + 1}/${totalFiles}`);
+    console.log(tagMappings);
+    return tagMappings;
 }
 
-async function main(configPath = 'config.ini') {
+// Check if group name matches filter
+function matchesGroupFilter(groupName, groupFilter) {
+    if (!groupFilter) return true;
+    
+    // Support multiple filters separated by comma
+    const filters = groupFilter.split(',').map(f => f.trim());
+    
+    return filters.some(filter => {
+        // Support wildcard matching
+        if (filter.includes('*')) {
+            const regex = new RegExp(filter.replace(/\*/g, '.*'), 'i');
+            return regex.test(groupName);
+        }
+        return groupName.toLowerCase() === filter.toLowerCase();
+    });
+}
+
+// Merge tags, keeping the latest value for duplicate tags
+function mergeTags(existingTags, newTags) {
+    const tagMap = new Map();
+    
+    // Add existing tags
+    for (const tag of existingTags) {
+        tagMap.set(tag.tag, tag.value);
+    }
+    
+    // Add/update with new tags
+    for (const tag of newTags) {
+        tagMap.set(tag.tag, tag.value);
+    }
+    
+    // Convert back to array
+    return Array.from(tagMap.entries()).map(([tag, value]) => ({ tag, value }));
+}
+
+async function main(configPath) {
+    // Validate config path
+    if (!configPath) {
+        console.error('Error: Configuration file path is required');
+        console.error('Usage: node main.js --config <config-file>');
+        console.error('       node main.js -c <config-file>');
+        process.exit(1);
+    }
+
     // Read config
     let config;
     try {
@@ -315,8 +239,8 @@ async function main(configPath = 'config.ini') {
         const parsedConfig = parseINI(configContent);
         config = parsedConfig.DEFAULT || {};
     } catch (e) {
-        console.error(`Error reading configuration: ${e}`);
-        return;
+        console.error(`Error reading configuration file '${configPath}': ${e.message}`);
+        process.exit(1);
     }
 
     // Reconfigure logger if log_file is set
@@ -326,59 +250,141 @@ async function main(configPath = 'config.ini') {
 
     const API_ENDPOINT = config.api_endpoint;
     const AUTH_TOKEN = config.auth_token;
+    const INPUT_CSV_PATH = config.input_csv_path;
+    const INPUT_CSV_SEPARATOR = config.input_csv_separator || ';';
+    const GROUP_FILTER = config.group_filter;
+    const TEST_MODE_ROWS = parseInt(config.test_mode_rows || '0', 10);
 
-    logger.info('Starting data processing script');
-    logger.info(`Initializing DataProcessor with endpoint: ${API_ENDPOINT}`);
+    logger.info('Starting enhanced tag synchronization script');
+    logger.info(`API Endpoint: ${API_ENDPOINT}`);
+    logger.info(`Input CSV: ${INPUT_CSV_PATH}`);
+    if (GROUP_FILTER) {
+        logger.info(`Group Filter: ${GROUP_FILTER}`);
+    }
+
     const processor = new DataProcessor(API_ENDPOINT, AUTH_TOKEN);
 
-    // Get all CSV configurations
-    const csvConfigs = [];
-    
-    // Check for single CSV configuration (backward compatibility)
-    if (config.csv_file_path) {
-        csvConfigs.push({
-            csv_file_path: config.csv_file_path,
-            csv_separator: config.csv_separator || ';',
-            tag_prefix: config.tag_prefix || 'tag_',
-            test_mode_rows: parseInt(config.test_mode_rows || '0', 10)
-        });
-    }
-    
-    // Check for multiple CSV configurations
-    let csvIndex = 1;
-    while (config[`csv_file_path_${csvIndex}`]) {
-        csvConfigs.push({
-            csv_file_path: config[`csv_file_path_${csvIndex}`],
-            csv_separator: config[`csv_separator_${csvIndex}`] || config.csv_separator || ';',
-            tag_prefix: config[`tag_prefix_${csvIndex}`] || config.tag_prefix || 'tag_',
-            test_mode_rows: parseInt(config[`test_mode_rows_${csvIndex}`] || config.test_mode_rows || '0', 10)
-        });
-        csvIndex++;
-    }
+    // Load tag mappings
+    logger.info('Loading tag mappings...');
+    const tagMappings = loadTagMappings(config);
+    logger.info(`Loaded tag mappings for ${tagMappings.size} group IDs`);
 
-    if (csvConfigs.length === 0) {
-        logger.error('No CSV file configurations found in config.ini');
-        logger.error('Please specify either csv_file_path or csv_file_path_1, csv_file_path_2, etc.');
+    // Load input CSV with group information
+    logger.info(`Loading input CSV from: ${INPUT_CSV_PATH}`);
+    let inputRows = [];
+    try {
+        const csvContent = fs.readFileSync(INPUT_CSV_PATH, 'utf-8');
+        inputRows = parseCSV(csvContent, INPUT_CSV_SEPARATOR);
+        
+        if (TEST_MODE_ROWS > 0) {
+            inputRows = inputRows.slice(0, TEST_MODE_ROWS);
+        }
+        
+        logger.info(`Loaded ${inputRows.length} rows from input CSV`);
+    } catch (e) {
+        logger.error(`Error reading input CSV: ${e}`);
         return;
     }
 
-    logger.info(`Found ${csvConfigs.length} CSV file(s) to process`);
-
-    // Process each CSV file
-    for (let i = 0; i < csvConfigs.length; i++) {
+    // Process each group
+    let processedGroups = 0;
+    let updatedHosts = 0;
+    
+    for (let [index, row] of inputRows.entries()) {
+        const groupId = row.groupid;
+        const groupName = row.groupname;
+        
+        
+        if (!groupId) {
+            logger.warn(`Row ${index + 1}: Missing groupid for ${groupName}, skipping`);
+            continue;
+        }
+        
+        // Check group filter
+        if (!matchesGroupFilter(groupName, GROUP_FILTER)) {
+            logger.info(`Skipping group "${groupName}" (doesn't match filter)`);
+            continue;
+        }
+        
+        logger.info(`Processing group ${index + 1}/${inputRows.length}: ${groupName} (ID: ${groupId})`);
+        
         try {
-            await processCSVFile(processor, csvConfigs[i], i, csvConfigs.length);
+            // Get hosts in this group
+            const hosts = await processor.getHostsByGroupId(groupId);
+            logger.info(`Found ${hosts.length} hosts in group "${groupName}"`);
+            
+            if (hosts.length === 0) {
+                logger.warn(`No hosts found in group "${groupName}"`);
+                continue;
+            }
+            
+            // Process each host
+            for (const host of hosts) {
+                logger.info(`Processing host: ${host.host} (${host.name})`);
+                
+                try {
+                    // Get current tags
+                    const currentTags = await processor.getHostCurrentTags(host.hostid);
+                    
+
+                    logger.info(`Current tags for ${host.host}: ${JSON.stringify(currentTags)}`);
+                    
+                    // Collect all applicable tags for this host
+                    const applicableTags = [];
+                    if(!currentTags.filter(tag => tag.tag == 'ACCESS_DEVICE').length) {
+                        applicableTags.push({tag:"ACCESS_DEVICE",value:"FALSE"});
+                    }
+                    // Check each group the host belongs to
+                    for (const hostGroup of host.groups || []) {
+                        const groupTags = tagMappings.get(hostGroup.groupid);
+                        if (groupTags && groupTags.length > 0) {
+                            logger.info(`Adding ${groupTags.length} tags from group "${hostGroup.name}"`);
+                            applicableTags.push(...groupTags);
+                        }
+                    }
+                    
+                    if (applicableTags.length === 0) {
+                        logger.info(`No applicable tags found for host ${host.host}`);
+                        continue;
+                    }
+                    
+                    // Merge tags
+                    const mergedTags = mergeTags(currentTags, applicableTags);
+                    logger.info(`Merged tags for ${host.host}: ${JSON.stringify(mergedTags)}`);
+                    
+                    // Check if update is needed
+                    const needsUpdate = mergedTags.length !== currentTags.length ||
+                        mergedTags.some((tag, index) => 
+                            !currentTags[index] || 
+                            currentTags[index].tag !== tag.tag || 
+                            currentTags[index].value !== tag.value
+                        );
+                    
+                    if (needsUpdate) {
+                        logger.info(`Updating tags for host ${host.host}`);
+                        await processor.updateHostTags(host.hostid, mergedTags);
+                        updatedHosts++;
+                    } else {
+                        logger.info(`No tag updates needed for host ${host.host}`);
+                    }
+                    
+                } catch (e) {
+                    logger.error(`Error processing host ${host.host}: ${e}`);
+                }
+            }
+            
+            processedGroups++;
+            
         } catch (e) {
-            logger.error(`Error processing CSV file ${i + 1}: ${e}`);
-            logger.error('Continuing with next file...');
+            logger.error(`Error processing group "${groupName}": ${e}`);
         }
     }
-
-    logger.info('Data processing script completed');
+    
+    logger.info(`Script completed. Processed ${processedGroups} groups, updated ${updatedHosts} hosts.`);
 }
 
 // Simple argument parser
-function parseArgs() {
+function parseArgs(helpText) {
     const args = process.argv.slice(2);
     const options = {};
     
@@ -387,36 +393,18 @@ function parseArgs() {
             if (i + 1 < args.length) {
                 options.config = args[i + 1];
                 i++;
+            } else {
+                console.error('Error: --config requires a file path');
+                console.error('Usage: node main.js --config <config-file>');
+                process.exit(1);
             }
         } else if (args[i] === '--help' || args[i] === '-h') {
-            console.log('Usage: node main.js [options]');
-            console.log('Options:');
-            console.log('  --config, -c <file>  Path to configuration file (default: config.ini)');
-            console.log('  --help, -h           Show this help message');
-            console.log('');
-            console.log('Configuration file format:');
-            console.log('  [DEFAULT]');
-            console.log('  api_endpoint = http://your-api-endpoint');
-            console.log('  auth_token = your-auth-token');
-            console.log('  log_file = sync.log');
-            console.log('');
-            console.log('  # Single CSV file (backward compatibility)');
-            console.log('  csv_file_path = /path/to/data.csv');
-            console.log('  csv_separator = ;');
-            console.log('  tag_prefix = tag_');
-            console.log('  test_mode_rows = 0');
-            console.log('');
-            console.log('  # Multiple CSV files');
-            console.log('  csv_file_path_1 = /path/to/data1.csv');
-            console.log('  csv_separator_1 = ;');
-            console.log('  tag_prefix_1 = tag_');
-            console.log('  test_mode_rows_1 = 0');
-            console.log('');
-            console.log('  csv_file_path_2 = /path/to/data2.csv');
-            console.log('  csv_separator_2 = ,');
-            console.log('  tag_prefix_2 = label_');
-            console.log('  test_mode_rows_2 = 5');
+            console.log(helpText);
             process.exit(0);
+        } else {
+            console.error(`Error: Unknown argument '${args[i]}'`);
+            console.error('Use --help for usage information');
+            process.exit(1);
         }
     }
     
@@ -424,6 +412,6 @@ function parseArgs() {
 }
 
 if (require.main === module) {
-    const options = parseArgs();
+    const options = parseArgs(helpText);
     main(options.config);
 } 
