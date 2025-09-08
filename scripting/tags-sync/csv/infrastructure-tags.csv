@@ -1,0 +1,8 @@
+groupid;tag_ENVIRONMENT;tag_TIER;tag_DATACENTER
+1;production;production;dc-east
+2;development;development;dc-west
+3;staging;staging;dc-east
+4;test;test;dc-west
+5;production;database;dc-east
+6;production;web;dc-east
+7;production;application;dc-east 

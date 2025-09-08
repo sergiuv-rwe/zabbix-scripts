@@ -1,0 +1,3 @@
+groupid,group_name,hosts_count,tag_SITE_NAME,tag_SITE_ID,tag_PARKID,tag_TECHNOLOGY,tag_ENVIRONMENT,tag_COUNTRY,dashboardID,mapID,scriptID,lastUpdate,lastError
+45,Sites/DE/Hannover,3,Hannover,SFM,MAL,Not applicable,SITES,Germany,379,,6,2025-03-28 12:39:46,Error updating dashboard: 'NoneType' object has no attribute 'copy'
+44,Sites/DE/Hamburg,3,Hamburg,-,AMP,Not applicable,SITES,Germany,380,,7,2025-03-28 12:39:46,Error updating dashboard: 'NoneType' object has no attribute 'copy'

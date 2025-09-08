@@ -1,0 +1,6 @@
+groupname;site_country;tag_test1;tag_site_name;tag_site_id;tag_park_id;tag_technology;tag_test2
+USA/New York DC;USA;abc123;New York DC;001;123;Linux;xyz789
+Canada/Toronto DC;Canada;def456;Toronto DC;002;456;Windows;uvw654
+UK/London DC;UK;ghi789;London DC;LON003;PARK789;PostgreSQL;rst321
+Germany/Berlin DC;Germany;jkl012;Berlin DC;BER004;PARK012;Nginx;opq987
+France/Paris DC;France;mno345;Paris DC;PAR005;PARK345;Docker;lmn654 

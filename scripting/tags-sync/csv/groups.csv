@@ -1,0 +1,8 @@
+groupid;groupname
+1;Production Servers
+2;Development Servers
+3;Staging Environment
+4;Test Environment
+5;Database Servers
+6;Web Servers
+7;Application Servers 

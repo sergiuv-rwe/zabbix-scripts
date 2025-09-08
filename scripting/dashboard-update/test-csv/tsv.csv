@@ -1,0 +1,4 @@
+group_name	dashboardTemplateId	tag_PARKID	tag_SITE_ID	tag_SITE_NAME
+"Sites/DE/Berlin"	123	PARK001	SITE001	"Berlin Data Center"
+"Sites/DE/Munich"	123	PARK002	SITE002	"Munich Data Center"
+"Sites/FR/Paris"	456	PARK003	SITE003	"Paris Data Center"

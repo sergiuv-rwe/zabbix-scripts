@@ -1,0 +1,112 @@
+# Zabbix Dashboard Manager Configuration File
+# Copy this file to config.ini and modify the values as needed
+
+[zabbix]
+# Zabbix server URL - must include the full path to api_jsonrpc.php
+# Examples:
+#   https://zabbix-server.com/api_jsonrpc.php
+#   http://localhost:10051/api_jsonrpc.php
+#   https://zabbix.company.com/zabbix/api_jsonrpc.php
+url = https://your-zabbix-server.com/api_jsonrpc.php
+
+# Zabbix API token for authentication
+# Generate this in Zabbix: Administration > General > API tokens
+# The token needs permissions for:
+#   - Read access to Host groups
+#   - Read access to Dashboards
+#   - Read/Write access to Scripts
+token = your-api-token-here
+
+[dashboard]
+# Path to the CSV file containing group information
+# The CSV should have these required columns:
+#   - group_name: Host group name in Zabbix
+#   - dashboardTemplateId: ID of the template dashboard to use
+#   - tag_PARKID: Park identifier
+#   - tag_SITE_ID: Site identifier
+#   - tag_SITE_NAME: Human-readable site name
+# Optional columns (filled by script):
+#   - groupid, dashboardID, scriptID, mapID, lastUpdate, lastError
+csv_file = groups.csv
+
+# Optional: Column name to search in (defaults to group_name if not specified)
+# This column will be used to filter groups based on search_pattern
+search_col = group_name
+
+# Optional: Pattern to search for in the specified column (supports * wildcards)
+# Examples: 
+#   Sites/DE/*     - All German sites
+#   Sites/FR/*     - All French sites
+#   *Production*   - All groups containing "Production"
+#   Control Rooms/* - All control room groups
+#   Sites/UK/London - Specific site only
+# Leave empty or comment out to process all groups
+search_pattern = Sites/DE/*
+
+# Optional: Debug mode (set to true to enable verbose logging)
+# debug = true
+
+[csv]
+# CSV parsing configuration
+# The script can automatically detect the delimiter and enclosure characters
+# by analyzing the CSV file content. You can override this behavior by
+# explicitly setting the values below.
+
+# Optional: Field delimiter (default: auto-detected)
+# Common options:
+#   ,     - Standard CSV (comma-separated)
+#   ;     - European CSV (semicolon-separated)
+#   \t    - Tab-separated values (TSV)
+#   |     - Pipe-separated values
+#   :     - Colon-separated values
+# Leave empty or comment out to enable auto-detection
+# delimiter = ,
+
+# Optional: Field enclosure character (default: auto-detected)
+# Common options:
+#   "     - Double quotes (standard)
+#   '     - Single quotes
+#   `     - Backticks
+# Leave empty or comment out to enable auto-detection
+# enclosure = "
+
+# Optional: Whether to trim field values (default: true)
+# Set to false to preserve leading/trailing whitespace
+# Recommended: true for most cases
+trim_fields = true
+
+# Optional: Whether to auto-detect CSV format (default: true)
+# Set to false to disable auto-detection and use only explicit values
+# auto_detect = true
+
+# Auto-detection works by:
+# 1. Analyzing the first 5 lines of the CSV file
+# 2. Testing common delimiters: , ; \t | :
+# 3. Testing common enclosures: " ' `
+# 4. Selecting the format that produces the most consistent field counts
+# 5. Falling back to comma + double quotes if detection fails
+
+# Example CSV file format (groups.csv):
+# group_name,dashboardTemplateId,tag_PARKID,tag_SITE_ID,tag_SITE_NAME,groupid,dashboardID,scriptID,mapID,DQ_SITE_ID1,DQ_SITE_ID2,DQ_SITE_ID3,DQ_SITE_ID4,lastUpdate,lastError
+# Sites/DE/Berlin,123,PARK001,SITE001,Berlin Data Center,,,,,,
+# Sites/DE/Munich,123,PARK002,SITE002,Munich Data Center,,,,,,
+# Sites/FR/Paris,456,PARK003,SITE003,Paris Data Center,,,,,,
+# Sites/FR/Lyon,456,PARK004,SITE004,Lyon Data Center,,,,,,
+# Sites/UK/London,789,PARK005,SITE005,London Data Center,,,,,,
+
+# Alternative CSV formats supported:
+# 
+# European format (semicolon-separated):
+# [csv]
+# delimiter = ;
+# enclosure = "
+# 
+# Tab-separated values:
+# [csv]
+# delimiter = \t
+# enclosure = "
+# 
+# Pipe-separated values:
+# [csv]
+# delimiter = |
+# enclosure = "

@@ -1,0 +1,8 @@
+groupid,tag_DEPARTMENT,tag_PROJECT,tag_OWNER
+1,IT,Core Infrastructure,Infrastructure Team
+2,Engineering,Product Development,Dev Team
+3,QA,Testing Platform,QA Team
+4,Engineering,Test Environment,Dev Team
+5,IT,Database Services,DBA Team
+6,IT,Web Services,Web Team
+7,Engineering,Application Services,App Team 

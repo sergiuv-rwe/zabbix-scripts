@@ -1,0 +1,12 @@
+.venv
+build
+vendor
+lib
+*.egg-info 
+*.pyc
+*.pyo
+*.pyd
+*.pyw
+*.pyz
+*.pywz
+log.txt

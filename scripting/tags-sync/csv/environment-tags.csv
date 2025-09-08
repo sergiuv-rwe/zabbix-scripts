@@ -1,0 +1,8 @@
+groupid;tag_REGION;tag_AVAILABILITY;tag_BACKUP
+1;us-east;high;daily
+2;us-west;standard;weekly
+3;us-east;standard;daily
+4;us-west;low;monthly
+5;us-east;critical;hourly
+6;us-east;high;daily
+7;us-east;high;daily 
