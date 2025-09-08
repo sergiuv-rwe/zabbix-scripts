@@ -9,5 +9,6 @@ vendor
 *.pyz
 *.pywz
 *.log
+.idea
 log.txt
 csv/

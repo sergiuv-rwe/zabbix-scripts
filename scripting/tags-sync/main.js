@@ -21,6 +21,7 @@ Configuration file format:
     input_csv_path = /path/to/groups.csv
     input_csv_separator = ;
     group_filter = production*,staging*  # Optional: filter groups by name
+    host_filter = web*,db*,app*  # Optional: filter hosts by name (supports wildcards)
     test_mode_rows = 0
 
     # Tag mapping CSV files
@@ -167,10 +168,15 @@ function loadTagMappings(config) {
                 for (const [key, value] of Object.entries(row)) {
                     if (key.startsWith('tag_') && value && value.trim() !== '') {
                         const tagName = key.slice(4).toUpperCase(); // Remove 'tag_' prefix
-                        tags.push({
-                            tag: tagName,
-                            value: String(value).trim()
-                        });
+                        const trimmedValue = String(value).trim();
+                        
+                        // Only add tag if value is not empty after trimming
+                        if (trimmedValue !== '') {
+                            tags.push({
+                                tag: tagName,
+                                value: trimmedValue
+                            });
+                        }
                     }
                 }
                 
@@ -202,6 +208,27 @@ function matchesGroupFilter(groupName, groupFilter) {
             return regex.test(groupName);
         }
         return groupName.toLowerCase() === filter.toLowerCase();
+    });
+}
+
+// Check if host matches filter criteria
+function matchesHostFilter(host, hostFilter) {
+    if (!hostFilter) return true;
+    
+    // Support multiple filters separated by comma
+    const filters = hostFilter.split(',').map(f => f.trim());
+    
+    return filters.some(filter => {
+        // Support wildcard matching for host name
+        if (filter.includes('*')) {
+            const regex = new RegExp(filter.replace(/\*/g, '.*'), 'i');
+            return regex.test(host.host) || regex.test(host.name);
+        }
+        
+        // Exact match (case insensitive) for host name or display name
+        const filterLower = filter.toLowerCase();
+        return host.host.toLowerCase() === filterLower || 
+            host.name.toLowerCase() === filterLower;
     });
 }
 
@@ -253,6 +280,7 @@ async function main(configPath) {
     const INPUT_CSV_PATH = config.input_csv_path;
     const INPUT_CSV_SEPARATOR = config.input_csv_separator || ';';
     const GROUP_FILTER = config.group_filter;
+    const HOST_FILTER = config.host_filter;
     const TEST_MODE_ROWS = parseInt(config.test_mode_rows || '0', 10);
 
     logger.info('Starting enhanced tag synchronization script');
@@ -260,6 +288,9 @@ async function main(configPath) {
     logger.info(`Input CSV: ${INPUT_CSV_PATH}`);
     if (GROUP_FILTER) {
         logger.info(`Group Filter: ${GROUP_FILTER}`);
+    }
+    if (HOST_FILTER) {
+        logger.info(`Host Filter: ${HOST_FILTER}`);
     }
 
     const processor = new DataProcessor(API_ENDPOINT, AUTH_TOKEN);
@@ -322,6 +353,12 @@ async function main(configPath) {
             for (const host of hosts) {
                 logger.info(`Processing host: ${host.host} (${host.name})`);
                 
+                // Check host filter
+                if (!matchesHostFilter(host, HOST_FILTER)) {
+                    logger.info(`Skipping host ${host.host} (doesn't match host filter)`);
+                    continue;
+                }
+                
                 try {
                     // Get current tags
                     const currentTags = await processor.getHostCurrentTags(host.hostid);
@@ -350,19 +387,26 @@ async function main(configPath) {
                     
                     // Merge tags
                     const mergedTags = mergeTags(currentTags, applicableTags);
+                    
+                    // Filter out empty tags (tags with empty or whitespace-only values)
+                    const filteredTags = mergedTags.filter(tag => 
+                        tag.value && tag.value.trim() !== ''
+                    );
+                    
                     logger.info(`Merged tags for ${host.host}: ${JSON.stringify(mergedTags)}`);
+                    logger.info(`Filtered tags (non-empty only): ${JSON.stringify(filteredTags)}`);
                     
                     // Check if update is needed
-                    const needsUpdate = mergedTags.length !== currentTags.length ||
-                        mergedTags.some((tag, index) => 
+                    const needsUpdate = filteredTags.length !== currentTags.length ||
+                        filteredTags.some((tag, index) => 
                             !currentTags[index] || 
                             currentTags[index].tag !== tag.tag || 
                             currentTags[index].value !== tag.value
                         );
                     
                     if (needsUpdate) {
-                        logger.info(`Updating tags for host ${host.host}`);
-                        await processor.updateHostTags(host.hostid, mergedTags);
+                        logger.info(`Updating tags for host ${host.host} with ${filteredTags.length} non-empty tags`);
+                        await processor.updateHostTags(host.hostid, filteredTags);
                         updatedHosts++;
                     } else {
                         logger.info(`No tag updates needed for host ${host.host}`);
